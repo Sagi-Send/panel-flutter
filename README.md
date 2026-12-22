@@ -12,8 +12,7 @@ welding it to its frame.
     analysis_DLRPanel
 
 This marches through the 25 s of the test, prints the table below and plots the model
-against the measurement. It needs MATLAB R2022a or newer. So far it has only been run in GNU
-Octave, not in MATLAB.
+against the measurement.
 
 | File | |
 | --- | --- |
@@ -41,18 +40,12 @@ at the middle sensor, in panel thicknesses:
 | 20-21 | 13.7 | 15.9 |
 | 22-23 | 13.1 | 16.6 |
 
-The motion is irregular, so these numbers change a little from one computer to another.
-The tension is set from the vibration measured before flutter. Nothing is fitted to the
-flutter itself.
-
 ## Animation
 
     cd animation
     python draw_animation.py
 
-This writes `panel_flutter.mp4`. It needs Python with numpy, scipy and matplotlib, and ffmpeg.
-The curves come from a Python version of the model (`panel_model.py`), so they differ
-slightly from the MATLAB run. `run_model.py` runs that model again.
+This writes `panel_flutter.mp4`.
 
 ## Data
 
