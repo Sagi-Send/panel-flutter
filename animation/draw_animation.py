@@ -12,6 +12,9 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import LinearSegmentedColormap, Normalize
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+from matplotlib.ticker import PercentFormatter
 
 import panel_model as pm
 
@@ -57,7 +60,7 @@ def load_data():
 
 
 def draw_panel(fig, d, n):
-    ax = fig.add_axes([-.03, .574, 1.06, .405], projection='3d', computed_zorder=False)
+    ax = fig.add_axes([-.03, .567, 1.06, .405], projection='3d', computed_zorder=False)
     X, Y = np.meshgrid(d['x'] / pm.A, d['y'] / pm.B - .5)
     w, limit = d['w'][n], 2.9 / H_MM
     ax.plot_surface(X, Y, w, facecolors=PARULA(Normalize(-limit, limit)(w)), rstride=1, cstride=1,
@@ -85,7 +88,7 @@ def draw_panel(fig, d, n):
 
 def draw_modes(fig, d, t):
     """Reduced frequency: the modes until flutter starts, then the flutter itself."""
-    ax = fig.add_axes([.105, .305, .855, .262])
+    ax = fig.add_axes([.12, .295, .84, .272])
     t_m, k_m = d['measured_k']
     # the measured spectrum shows no clear peak between 1.2 and 3 s
     for part in ((t_m < 1.2), (t_m > 3)):
@@ -99,67 +102,72 @@ def draw_modes(fig, d, t):
     ax.plot(d['t_after'][i], d['k_flutter'][i], color=BLUE, lw=3.5)
     if t >= T_ONSET:
         ax.axvline(T_ONSET, color=DARK, ls='--', lw=2.2)
+        ax.text(T_ONSET, 1.035, 'Flutter onset', transform=ax.get_xaxis_transform(),
+                ha='center', va='bottom', color=DARK, size=22)
     ax.set_xlim(0, 18)
     ax.set_ylim(.28, 1.52)
     ax.set_yticks([.4, .7, 1], ['0.4', '0.7', '1'])
     ax.set_xticks(range(0, 19, 3), [''] * 7)
-    ax.set_ylabel(r'$k$', labelpad=8, size=27)
-    ax.set_title('Two modes meet, and flutter starts', pad=9, size=26)
-    draw_shares(ax.inset_axes([6.35, .905, 11.2, .50], transform=ax.transData, zorder=9), d, t)
+    ax.set_ylabel(r'Reduced frequency $k$', size=22)
+    ax.yaxis.set_label_coords(-.088, .5)
+    ax.legend(handles=[Patch(color=GRAY, label='DLR test'),
+                       Line2D([], [], color=BLUE, lw=4, label='Model')],
+              loc='lower right', bbox_to_anchor=(1, 1.02), frameon=False, fontsize=22,
+              ncol=2, handlelength=1.3, columnspacing=1.1, borderaxespad=0,
+              borderpad=0, handletextpad=.5)
+    draw_shares(ax.inset_axes([6.55, .905, 11, .50], transform=ax.transData, zorder=9), d, t)
 
 
 def draw_shares(ax, d, t):
     i = d['t_after'] <= t
-    for mode, color in ((3, PURPLE), (2, YELLOW), (1, ORANGE), (0, BLUE)):
-        ax.plot(d['t_after'][i], d['shares'][i, mode], color=color, lw=3)
+    modes = [(BLUE, '1'), (ORANGE, '2'), (YELLOW, '3'), (PURPLE, '4+')]
+    for mode, (color, label) in enumerate(modes):
+        ax.plot(d['t_after'][i], d['shares'][i, mode], color=color, lw=3, label=label,
+                zorder=5-mode)
     ax.set_xlim(3, 18)
     ax.set_ylim(0, .8)
-    ax.set_yticks([0, .4, .8], ['0', '0.4', '0.8'])
+    ax.set_yticks([0, .4, .8])
+    ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
     ax.set_xticks(range(3, 19, 3))
     ax.tick_params(labelsize=17, length=5, pad=5)
-    ax.set_xlabel('time in the test [s]', size=18, labelpad=1)
-    ax.set_ylabel('share', size=19, labelpad=4)
-    ax.text(10.5, .70, 'Share of each mode in the motion', ha='center', va='center', size=19)
-    if t > 9:
-        ax.text(17.7, .40, 'higher modes', ha='right', va='center', size=17, color=PURPLE)
+    ax.set_xlabel('Time (s)', size=18, labelpad=1)
+    ax.set_ylabel('Modal share', size=18, labelpad=4)
+    ax.legend(loc='upper right', frameon=False, ncol=4, fontsize=18, handlelength=1,
+              columnspacing=.9, handletextpad=.35, borderaxespad=.15)
 
 
 def draw_deflection(fig, d, n, t):
-    ax = fig.add_axes([.105, .095, .855, .155])
+    ax = fig.add_axes([.12, .098, .84, .174])
     t_m, low, high = d['measured']
     i = t_m <= t
-    ax.fill_between(t_m[i], low[i], high[i], color=GRAY, lw=0, label='Measured')
+    ax.fill_between(t_m[i], low[i], high[i], color=GRAY, lw=0)
     i = d['t_envelope'] <= t
     ax.plot(d['t_envelope'][i], d['low'][i], color=BLUE, lw=4)
-    ax.plot(d['t_envelope'][i], d['high'][i], color=BLUE, lw=4, label='Model')
+    ax.plot(d['t_envelope'][i], d['high'][i], color=BLUE, lw=4)
     ax.plot(t, d['w_sensor'][n], 'o', ms=15, mfc='k', mec='w', mew=1.5, zorder=6, clip_on=False)
     if t >= T_ONSET:
-        ax.axvline(T_ONSET, ymax=.80, color=DARK, ls='--', lw=2.2)
+        ax.axvline(T_ONSET, color=DARK, ls='--', lw=2.2)
     ax.set_xlim(0, 18)
-    ax.set_ylim(-11, 16)
+    ax.set_ylim(-12, 12)
     ax.set_yticks([-10, 0, 10])
+    ax.tick_params(axis='y', pad=10)
     ax.set_xticks(range(0, 19, 3))
     ax.tick_params(axis='x', pad=9)
-    ax.set_xlabel('time in the test [s]', size=24, labelpad=2)
-    ax.set_ylabel(r'$w/h$', labelpad=-8, size=26)
-    ax.set_title('Deflection at the black dot', pad=9, size=26)
-    ax.legend(loc='upper left', frameon=False, fontsize=23, ncol=2, handlelength=1.3,
-              columnspacing=1.2, borderaxespad=.15, handletextpad=.5)
+    ax.set_xlabel('Time (s)', size=23, labelpad=2)
+    ax.set_ylabel(r'Deflection $w/h$', size=22)
+    ax.yaxis.set_label_coords(-.088, .5)
 
 
 def draw_frame(fig, d, n):
     fig.clf()
     t = d['t_frame'][n]
-    fig.text(.5, .967, 'A steel panel going into flutter', ha='center', va='center', size=39)
-    fig.text(.5, .930, 'My model against a DLR wind tunnel test at Mach 5.3',
-             ha='center', va='center', size=26)
+    fig.text(.5, .963, f'Panel flutter at Mach {pm.MACH}', ha='center', va='center', size=39)
+    fig.text(.5, .925, 'Slow-motion simulation', ha='center', va='center', size=23, color=DARK)
     draw_panel(fig, d, n)
-    fig.text(.03, .885, 'model,\nslowed down', ha='left', va='center', size=22, color='.3',
-             linespacing=1.1)
     draw_modes(fig, d, t)
     draw_deflection(fig, d, n, t)
-    fig.text(.5, .014, r'Measured: Daub, Willems and G$\ddot{\mathrm{u}}$lhan, '
-             'J. Sound Vib. 531 (2022), CC BY 4.0, redrawn.', ha='center', size=17.5)
+    fig.text(.5, .014, r'Data adapted from Daub, Willems & G$\ddot{\mathrm{u}}$lhan '
+             '(2022), J. Sound Vib. 531, CC BY 4.0', ha='center', size=17, color=DARK)
 
 
 def write_video(fig, d, path):
