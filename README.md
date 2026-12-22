@@ -7,6 +7,12 @@ The panel is a clamped von Karman plate and the flow is first-order piston theor
 model includes the heating of the panel, the pressure behind it, and the tension left from
 welding it to its frame.
 
+<p align="center">
+  <img src="docs/panel-flutter.gif" width="540" alt="Slow-motion panel flutter at Mach 5.33 with frequency and deflection compared against the DLR wind tunnel test">
+  <br>
+  <a href="https://raw.githubusercontent.com/Sagi-Send/panel-flutter/main/docs/panel-flutter.mp4">Full-resolution video (MP4, 18 s)</a>
+</p>
+
 ## Run it
 
     analysis_DLRPanel
