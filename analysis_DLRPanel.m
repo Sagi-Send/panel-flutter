@@ -81,6 +81,9 @@ for it = 1:Nt
 end
 t_out = (1:Nt/steps_noise).' * steps_noise * dt;
 
+%% Export the actual MATLAB simulation for the animation
+export_animation_results
+
 %% Compare with the test
 % deflection at the middle sensor, 155 mm from the leading edge
 w = q_out * psi_w_at(0.155, 0) / h;

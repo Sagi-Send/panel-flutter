@@ -1,9 +1,9 @@
-"""Runs the model through the test and prepares what the animation shows.
+"""Prepare visualization data from the simulation exported by MATLAB.
 
-    python run_model.py
+    python prepare_animation_data.py
 
-Writes a new animation_data.npz. The motion is irregular after about 4 s, so a new
-run looks a little different from the one that is already there.
+Requires animation/matlab_results.mat from analysis_DLRPanel.m.
+Writes animation_data.npz without integrating or rebuilding the model.
 """
 from pathlib import Path
 
@@ -11,37 +11,35 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d, median_filter
 from scipy.signal import butter, hilbert, sosfiltfilt, welch
 
-import panel_model as pm
+from scipy.io import loadmat
 
 HERE = Path(__file__).parent
-DT = 2e-4                       # time between two saved points of the run [s]
 FPS = 30
 N_MOVING, N_HOLD = 465, 75      # 15.5 s of moving graphs, then 2.5 s with full graphs
 T_LAST = 17.95                  # test time where the graphs stop [s]
-T_ONSET = 3.3                   # flutter onset [s]
 CYCLES_PER_SECOND = 1.6         # speed of the slow motion, in flutter cycles per video second
 
 
-def envelope(w, t_measured):
+def envelope(w, t_measured, dt):
     """Lowest and highest deflection in the same time slices as the measured curve."""
     half = (t_measured[1] - t_measured[0]) / 2
-    slices = [w[int(max(0, (t - half) / DT)):int((t + half) / DT) + 1] for t in t_measured]
+    slices = [w[int(max(0, (t - half) / dt)):int((t + half) / dt) + 1] for t in t_measured]
     smooth = lambda v: np.array([np.median(v[max(0, i - 2):i + 3]) for i in range(len(v))])
     return smooth(np.array([s.min() for s in slices])), smooth(np.array([s.max() for s in slices]))
 
 
-def flutter_frequency(w, t):
+def flutter_frequency(w, t, dt, onset):
     """Strongest frequency in the second around each time [Hz], smoothed."""
     f_max = []
     for t_mid in t:
-        i = int(t_mid / DT)
-        part = w[max(i - 2500, int(T_ONSET / DT)):i + 2500]
-        f, power = welch(part, 1 / DT, nperseg=1000, noverlap=750, nfft=8192)
+        i = int(t_mid / dt)
+        part = w[max(i - round(.5 / dt), int(onset / dt)):i + round(.5 / dt)]
+        f, power = welch(part, 1 / dt, nperseg=1000, noverlap=750, nfft=8192)
         f_max.append(f[power.argmax()])
     return gaussian_filter1d(median_filter(np.array(f_max), 7, mode='nearest'), 5, mode='nearest')
 
 
-def mode_shares(q, t):
+def mode_shares(q, t, dt, onset):
     """Share of modes 1, 2, 3 and all higher ones in the mean-square deflection.
 
     The natural modes are orthogonal and all have the same modal mass, so the
@@ -49,7 +47,7 @@ def mode_shares(q, t):
     """
     shares = []
     for t_mid in t:
-        part = q[max(int((t_mid - .5) / DT), int(T_ONSET / DT)):int((t_mid + .5) / DT)]
+        part = q[max(int((t_mid - .5) / dt), int(onset / dt)):int((t_mid + .5) / dt)]
         energy = (part**2).mean(0)
         energy /= energy.sum()
         shares.append([*energy[:3], 1 - energy[:3].sum()])
@@ -63,7 +61,7 @@ def test_time_of_frames():
     return np.r_[T_LAST * t / t[-1], np.full(N_HOLD, T_LAST)]
 
 
-def slow_motion(q, w, sensor, t_frame, low, high):
+def slow_motion(q, w, sensor, t_frame, low, high, dt):
     """Modal coordinates in each frame, in slow motion.
 
     Real time would be about 200 swings a second. The slow motion is made of short
@@ -72,11 +70,11 @@ def slow_motion(q, w, sensor, t_frame, low, high):
     lines and that join smoothly, with the least total cost over the video.
     """
     n_frames, stretch, blend = len(t_frame), 19, 8
-    band = butter(2, [90 * 2 * DT, 900 * 2 * DT], 'band', output='sos')
+    band = butter(2, [90 * 2 * dt, 900 * 2 * dt], 'band', output='sos')
     phase = np.unwrap(np.angle(hilbert(sosfiltfilt(band, w))))
-    f_flutter = np.median(np.diff(phase[int(10 / DT):int(24 / DT)])) / (2 * np.pi * DT)
-    step = CYCLES_PER_SECOND / FPS / f_flutter / DT          # points of the run per frame
-    velocity = np.gradient(q, axis=0) / (2 * np.pi * f_flutter * DT)
+    f_flutter = np.median(np.diff(phase[int(10 / dt):int(24 / dt)])) / (2 * np.pi * dt)
+    step = CYCLES_PER_SECOND / FPS / f_flutter / dt          # points of the run per frame
+    velocity = np.gradient(q, axis=0) / (2 * np.pi * f_flutter * dt)
 
     def at(series, i):
         """The series between two saved points."""
@@ -92,8 +90,8 @@ def slow_motion(q, w, sensor, t_frame, low, high):
         shown = np.minimum(s * stretch + frames, n_frames - 1)
         t_mid = t_frame[shown].mean()
         reach = .12 if t_mid < 4.5 else .7                   # how far from the time shown [s]
-        first = max(int((t_mid - reach) / DT), 0)
-        last = min(int((t_mid + reach) / DT), int(17.99 / DT) - int(stretch * step) - 2)
+        first = max(int((t_mid - reach) / dt), 0)
+        last = min(int((t_mid + reach) / dt), int(17.99 / dt) - int(stretch * step) - 2)
         k = np.arange(first, last)
 
         # 0 is the lower model line and 1 the upper one. Going past a line costs more
@@ -134,39 +132,47 @@ def slow_motion(q, w, sensor, t_frame, low, high):
     return np.array(motion)
 
 
-def prepare_animation_data(model, q):
-    """Everything the animation shows. Deflections are in plate thicknesses."""
+def prepare_animation_data(results):
+    """Prepare plot histories and scene geometry from the MATLAB export."""
+    q = results['q_sim']
+    t_sim = results['t_sim']
+    dt = float(t_sim[1] - t_sim[0])
+    if not np.allclose(t_sim, np.arange(len(t_sim)) * dt):
+        raise ValueError("Expected an evenly sampled MATLAB simulation starting at t=0.")
     t_measured = np.loadtxt(HERE / '../dlr_panel_deflection.csv', delimiter=',', skiprows=1)[:, 0]
-    sensor = model['sensor'] * 1e3                           # [mm]
+    sensor = results['psi_sensor'] * 1e3
     w = q @ sensor
-    low, high = envelope(w, t_measured)
-
+    low, high = envelope(w, t_measured, dt)
     t_frame = test_time_of_frames()
     to_frames = lambda v: np.interp(t_frame, t_measured, v)
     width = np.maximum(high - low, .15)
     motion = slow_motion(q, w, sensor, t_frame, to_frames(low),
-                         to_frames(low) + to_frames(width))
-
-    # modes of small vibrations, up to the moment one of them starts to grow
-    t_modes = np.round(np.arange(0, 3.3, .02), 3)
-    s = np.array([modes[np.r_[:3, modes.real.argmax()]]
-                  for modes in (pm.modes_in_flow(model, t) for t in t_modes)])
-    until = np.where(s[:, 3].real > 0)[0][0] + 1
-    t_after = np.round(np.arange(3.4, 18.01, .1), 2)
-    to_k = 2 * np.pi * pm.A / pm.U_INF                       # reduced frequency, omega a / U
-
-    h_mm = pm.H * 1e3
+                         to_frames(low) + to_frames(width), dt)
+    h_mm = results['h'] * 1e3
+    onset = float(results['model_onset'])
+    t_after = np.round(np.arange(max(3.4, np.ceil(onset*10)/10), 18.01, .1), 2)
+    to_k = 2 * np.pi * results['a'] / results['velocity']
+    shape = results['psi_grid']
+    nx, ny = len(results['x_grid']), len(results['y_grid'])
+    # MATLAB flattened a meshgrid in column-major order.
+    grid_modes = shape.reshape((shape.shape[0], ny, nx), order='F')
     return dict(
-        t_frame=t_frame, motion=motion, V=model['V'],
-        t_envelope=t_measured, low=low / h_mm, high=high / h_mm,
-        t_modes=t_modes[:until], k_modes=s[:until, :3].imag / (2 * np.pi) * to_k,
-        t_after=t_after, k_flutter=flutter_frequency(w, t_after) * to_k,
-        shares=mode_shares(q, t_after))
+        t_frame=t_frame, motion=motion, grid_modes=grid_modes, sensor_modes=results['psi_sensor'],
+        a=results['a'], b=results['b'], h=results['h'], mach=results['mach'],
+        velocity=results['velocity'], sensor_x=results['sensor_x'], sensor_y=results['sensor_y'],
+        x=results['x_grid'], y=results['y_grid'] + results['b']/2,
+        t_temperature=results['t_temperature'], temperature_rise=results['temperature_rise'],
+        t_envelope=t_measured, low=low/h_mm, high=high/h_mm,
+        t_modes=results['t_linear'], k_modes=results['k_linear'],
+        model_onset=onset, t_after=t_after,
+        k_flutter=flutter_frequency(w, t_after, dt, onset)*to_k,
+        shares=mode_shares(q, t_after, dt, onset))
 
 
 if __name__ == '__main__':
-    model = pm.build_model()
-    print('Marching through the run')
-    q = pm.march(model)
-    print('Picking the slow motion')
-    np.savez_compressed(HERE / 'animation_data.npz', **prepare_animation_data(model, q))
+    source = HERE / 'matlab_results.mat'
+    if not source.exists():
+        raise SystemExit('Run analysis_DLRPanel.m in MATLAB first to export simulation results.')
+    print('Preparing animation from MATLAB results')
+    results = loadmat(source, squeeze_me=True)
+    np.savez_compressed(HERE / 'animation_data.npz', **prepare_animation_data(results))

@@ -16,12 +16,10 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 from matplotlib.ticker import PercentFormatter
 
-import panel_model as pm
 
 HERE = Path(__file__).parent
 FPS = 30
 T_ONSET = 3.3
-H_MM = pm.H * 1e3
 
 BLUE, ORANGE, YELLOW, PURPLE = (0, .45, .74), (.85, .33, .10), (.93, .69, .13), (.494, .184, .556)
 GRAY, DARK = '.70', '.25'
@@ -46,33 +44,31 @@ def load_data():
     d = dict(np.load(HERE / 'animation_data.npz'))
     read = lambda path: np.loadtxt(HERE / path, delimiter=',', skiprows=1).T
     t, low, high = read('../dlr_panel_deflection.csv')
-    d['measured'] = t, low / H_MM, high / H_MM
+    h_mm = d['h'] * 1e3
+    d['measured'] = t, low / h_mm, high / h_mm
     t, f = read('dlr_panel_frequency.csv')
-    d['measured_k'] = t, f * 2 * np.pi * pm.A / pm.U_INF
+    d['measured_k'] = t, f * 2 * np.pi * d['a'] / d['velocity']
 
-    # the plate on a grid, in plate thicknesses
-    d['x'], d['y'] = np.linspace(0, pm.A, 49), np.linspace(0, pm.B, 31)
-    to_grid = np.einsum('nr,nyx->ryx', d['V'], pm.shapes_at(d['x'], d['y']))
-    sensor = d['V'].T @ pm.shapes_at(np.array([pm.SENSOR]), np.array([pm.B / 2]))[:, 0, 0]
-    d['w'] = np.einsum('tr,ryx->tyx', d['motion'], to_grid) / pm.H
-    d['w_sensor'] = d['motion'] @ sensor / pm.H
+    # Reconstruct displacement from the actual exported MATLAB mode shapes.
+    d['w'] = np.einsum('tr,ryx->tyx', d['motion'], d['grid_modes']) / d['h']
+    d['w_sensor'] = d['motion'] @ d['sensor_modes'] / d['h']
     return d
 
 
 def draw_panel(fig, d, n):
     ax = fig.add_axes([-.03, .675, 1.06, .255], projection='3d', computed_zorder=False)
-    X, Y = np.meshgrid(d['x'] / pm.A, d['y'] / pm.B)
-    w, limit = d['w'][n], 2.9 / H_MM
+    X, Y = np.meshgrid(d['x'] / d['a'], d['y'] / d['b'])
+    w, limit = d['w'][n], 2.9 / (d['h'] * 1e3)
     ax.plot_surface(X, Y, w, facecolors=PARULA(Normalize(-limit, limit)(w)), rstride=1, cstride=1,
                     edgecolor=(0, 0, 0, .45), linewidth=.35, shade=False, antialiased=True,
                     clip_on=False)
-    ax.plot([pm.SENSOR / pm.A], [.5], [d['w_sensor'][n]], 'o', ms=15, mfc='k', mec='w', mew=1.5,
+    ax.plot([d['sensor_x'] / d['a']], [d['sensor_y']/d['b'] + .5], [d['w_sensor'][n]], 'o', ms=15, mfc='k', mec='w', mew=1.5,
             zorder=20)
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
-    ax.set_zlim(-3.6 / H_MM, 3.6 / H_MM)
+    ax.set_zlim(-3.6 / (d['h'] * 1e3), 3.6 / (d['h'] * 1e3))
     ax.view_init(30, -64)
-    ax.set_box_aspect((2.2, 2.2 * pm.B / pm.A, .62), zoom=1.16)
+    ax.set_box_aspect((2.2, 2.2 * d['b'] / d['a'], .62), zoom=1.16)
     ax.set_xticks([0, .5, 1], ['0', '', '1'])
     ax.set_yticks([0, 1])
     ax.set_zticks([-5, 0, 5], ['$-5$', '0', '5'])
@@ -88,11 +84,11 @@ def draw_panel(fig, d, n):
         axis._axinfo['grid'].update(color=(.85, .85, .85), linewidth=.8)
 
 
-def draw_temperature(fig, t):
+def draw_temperature(fig, d, t):
     """Panel temperature rise from the same heating model used in time marching."""
     ax = fig.add_axes([.12, .584, .84, .083])
     times = np.linspace(0, t, 180)
-    ax.plot(times, pm.heating(times), color=ORANGE, lw=3.5)
+    ax.plot(times, np.interp(times, d['t_temperature'], d['temperature_rise']), color=ORANGE, lw=3.5)
     if t >= T_ONSET:
         ax.axvline(T_ONSET, color=DARK, ls='--', lw=2.2)
     ax.set_xlim(0, 18)
@@ -120,7 +116,7 @@ def draw_modes(fig, d, t):
     ax.plot(d['t_after'][i], d['k_flutter'][i], color=BLUE, lw=3.5)
     if t >= T_ONSET:
         ax.axvline(T_ONSET, color=DARK, ls='--', lw=2.2)
-        ax.text(T_ONSET, 1.035, 'Flutter onset', transform=ax.get_xaxis_transform(),
+        ax.text(T_ONSET, 1.035, 'Flutter onset (test)', transform=ax.get_xaxis_transform(),
                 ha='center', va='bottom', color=DARK, size=22)
     ax.set_xlim(0, 18)
     ax.set_ylim(.28, 1.52)
@@ -143,8 +139,8 @@ def draw_shares(ax, d, t):
         ax.plot(d['t_after'][i], d['shares'][i, mode], color=color, lw=3, label=label,
                 zorder=5-mode)
     ax.set_xlim(3, 18)
-    ax.set_ylim(0, .8)
-    ax.set_yticks([0, .4, .8])
+    ax.set_ylim(0, 1)
+    ax.set_yticks([0, .5, 1])
     ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
     ax.set_xticks(range(3, 19, 3))
     ax.tick_params(labelsize=17, length=5, pad=5)
@@ -179,10 +175,10 @@ def draw_deflection(fig, d, n, t):
 def draw_frame(fig, d, n):
     fig.clf()
     t = d['t_frame'][n]
-    fig.text(.5, .963, f'Panel flutter at Mach {pm.MACH}', ha='center', va='center', size=39)
+    fig.text(.5, .963, f"Panel flutter at Mach {float(d['mach']):g}", ha='center', va='center', size=39)
     fig.text(.5, .925, 'Slow-motion simulation', ha='center', va='center', size=23, color=DARK)
     draw_panel(fig, d, n)
-    draw_temperature(fig, t)
+    draw_temperature(fig, d, t)
     draw_modes(fig, d, t)
     draw_deflection(fig, d, n, t)
     fig.text(.5, .014, r'Data adapted from Daub, Willems & G$\ddot{\mathrm{u}}$lhan '
