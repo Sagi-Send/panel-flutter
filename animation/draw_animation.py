@@ -60,25 +60,27 @@ def load_data():
 
 
 def draw_panel(fig, d, n):
-    ax = fig.add_axes([-.03, .567, 1.06, .405], projection='3d', computed_zorder=False)
-    X, Y = np.meshgrid(d['x'] / pm.A, d['y'] / pm.B - .5)
+    ax = fig.add_axes([-.03, .675, 1.06, .255], projection='3d', computed_zorder=False)
+    X, Y = np.meshgrid(d['x'] / pm.A, d['y'] / pm.B)
     w, limit = d['w'][n], 2.9 / H_MM
     ax.plot_surface(X, Y, w, facecolors=PARULA(Normalize(-limit, limit)(w)), rstride=1, cstride=1,
                     edgecolor=(0, 0, 0, .45), linewidth=.35, shade=False, antialiased=True,
                     clip_on=False)
-    ax.plot([pm.SENSOR / pm.A], [0], [d['w_sensor'][n]], 'o', ms=15, mfc='k', mec='w', mew=1.5,
+    ax.plot([pm.SENSOR / pm.A], [.5], [d['w_sensor'][n]], 'o', ms=15, mfc='k', mec='w', mew=1.5,
             zorder=20)
     ax.set_xlim(0, 1)
-    ax.set_ylim(-.5, .5)
+    ax.set_ylim(0, 1)
     ax.set_zlim(-3.6 / H_MM, 3.6 / H_MM)
     ax.view_init(30, -64)
-    ax.set_box_aspect((2.2, 2.2 * pm.B / pm.A, .62), zoom=1.05)
+    ax.set_box_aspect((2.2, 2.2 * pm.B / pm.A, .62), zoom=1.16)
     ax.set_xticks([0, .5, 1], ['0', '', '1'])
-    ax.set_yticks([])
+    ax.set_yticks([0, 1])
     ax.set_zticks([-5, 0, 5], ['$-5$', '0', '5'])
-    ax.tick_params(labelsize=20, pad=3)
+    ax.tick_params(labelsize=19, pad=3)
+    ax.tick_params(axis='z', labelsize=14, pad=2)
     ax.set_xlabel(r'$x/a$', labelpad=9, size=26)
-    ax.set_zlabel(r'$w/h$', labelpad=11, size=26)
+    ax.set_ylabel(r'$y/b$', labelpad=6, size=26)
+    ax.set_zlabel(r'$w/h$', labelpad=9, size=23)
     ax.patch.set_visible(False)
     for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
         axis.pane.set_facecolor('w')
@@ -86,9 +88,25 @@ def draw_panel(fig, d, n):
         axis._axinfo['grid'].update(color=(.85, .85, .85), linewidth=.8)
 
 
+def draw_temperature(fig, t):
+    """Panel temperature rise from the same heating model used in time marching."""
+    ax = fig.add_axes([.12, .584, .84, .083])
+    times = np.linspace(0, t, 180)
+    ax.plot(times, pm.heating(times), color=ORANGE, lw=3.5)
+    if t >= T_ONSET:
+        ax.axvline(T_ONSET, color=DARK, ls='--', lw=2.2)
+    ax.set_xlim(0, 18)
+    ax.set_ylim(0, 34)
+    ax.set_yticks([0, 15, 30])
+    ax.set_xticks(range(0, 19, 3), [''] * 7)
+    ax.tick_params(axis='y', pad=10)
+    ax.set_ylabel(r'$\Delta T$ (K)', size=22)
+    ax.yaxis.set_label_coords(-.088, .5)
+
+
 def draw_modes(fig, d, t):
     """Reduced frequency: the modes until flutter starts, then the flutter itself."""
-    ax = fig.add_axes([.12, .295, .84, .272])
+    ax = fig.add_axes([.12, .295, .84, .244])
     t_m, k_m = d['measured_k']
     # the measured spectrum shows no clear peak between 1.2 and 3 s
     for part in ((t_m < 1.2), (t_m > 3)):
@@ -164,6 +182,7 @@ def draw_frame(fig, d, n):
     fig.text(.5, .963, f'Panel flutter at Mach {pm.MACH}', ha='center', va='center', size=39)
     fig.text(.5, .925, 'Slow-motion simulation', ha='center', va='center', size=23, color=DARK)
     draw_panel(fig, d, n)
+    draw_temperature(fig, t)
     draw_modes(fig, d, t)
     draw_deflection(fig, d, n, t)
     fig.text(.5, .014, r'Data adapted from Daub, Willems & G$\ddot{\mathrm{u}}$lhan '
